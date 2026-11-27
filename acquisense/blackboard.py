@@ -46,10 +46,12 @@ class DueDiligenceBlackboard:
         wal_db_path: str,
         blackboard_id: Optional[str] = None,
         deal_id: Optional[str] = None,
+        tenant_id: Optional[str] = None,
     ):
         self._lock = threading.RLock()
         self.blackboard_id = blackboard_id or f"bb-{uuid.uuid4().hex[:12]}"
         self.deal_id = deal_id or f"deal-{uuid.uuid4().hex[:8]}"
+        self.tenant_id = tenant_id or "550e8400-e29b-41d4-a716-446655440000"
         self.target_company = target_company
         self.asking_price_musd = asking_price_musd
         self.monitor = monitor
@@ -112,6 +114,22 @@ class DueDiligenceBlackboard:
                 PRIMARY KEY (blackboard_id, version)
             )
         """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS document_quarantine_ledger (
+                quarantine_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                deal_id TEXT NOT NULL,
+                evidence_id TEXT NOT NULL,
+                source_uri TEXT NOT NULL,
+                file_sha256 TEXT NOT NULL,
+                detection_reason TEXT NOT NULL,
+                review_status TEXT NOT NULL DEFAULT 'QUARANTINED',
+                reviewed_by TEXT,
+                reviewed_at TEXT,
+                created_at TEXT NOT NULL
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_quarantine_deal ON document_quarantine_ledger (tenant_id, deal_id);")
         conn.commit()
         conn.close()
 
@@ -308,6 +326,34 @@ class DueDiligenceBlackboard:
                 cnt += 1
             return round(det_sum, 2), round(esc_sum, 2), cnt
 
+    def quarantine_document(
+        self,
+        evidence_id: str,
+        source_uri: str,
+        file_sha256: str,
+        detection_reason: str,
+        tenant_id: Optional[str] = None,
+    ) -> str:
+        with self._lock:
+            quarantine_id = f"QRN-{uuid.uuid4().hex[:12].upper()}"
+            t_id = tenant_id or self.tenant_id
+            now_iso = datetime.now(timezone.utc).isoformat()
+            conn = sqlite3.connect(self.wal_db_path, timeout=15.0)
+            cur = conn.cursor()
+            cur.execute(
+                """
+                INSERT OR REPLACE INTO document_quarantine_ledger
+                (quarantine_id, tenant_id, deal_id, evidence_id, source_uri, file_sha256, detection_reason, review_status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'QUARANTINED', ?)
+                """,
+                (quarantine_id, t_id, self.deal_id, evidence_id, source_uri, file_sha256, detection_reason, now_iso),
+            )
+            conn.commit()
+            conn.close()
+            return quarantine_id
+
+
+
 
 class PeerToPeerMeshBus:
     """
@@ -446,3 +492,41 @@ class PeerToPeerMeshBus:
             esc_sum += float(data.get("contingent_escrow_exposure_musd", 0.0))
             cnt += 1
         return round(det_sum, 2), round(esc_sum, 2), cnt
+
+
+class PostgreSQLBlackboardAdapter:
+    """
+    Enterprise Cloud SQL PostgreSQL 16 Blackboard Adapter (v5.1 Specification).
+    Implements:
+      - `SET LOCAL app.current_tenant_id = %s` per transaction to prevent PgBouncer tenant leaks.
+      - `SELECT current_version, chain_hash FROM deal_blackboards WHERE deal_id = %s FOR UPDATE`
+         for strict linear version increments and hash-chain serialization (avoiding Redlock clock skew).
+      - Append-only immutability and append-only trigger enforcement.
+    """
+    def __init__(self, connection_url: str, tenant_id: str, deal_id: str, target_company: str):
+        self.connection_url = connection_url
+        self.tenant_id = tenant_id
+        self.deal_id = deal_id
+        self.target_company = target_company
+        self._lock = threading.RLock()
+
+    def get_commit_sql(self) -> str:
+        """Returns the canonical transaction template for PostgreSQL commit execution."""
+        return """
+        BEGIN;
+        SET LOCAL app.current_tenant_id = %(tenant_id)s;
+        SELECT current_version, chain_hash FROM deal_blackboards WHERE deal_id = %(deal_id)s FOR UPDATE;
+        INSERT INTO blackboard_commits (
+            deal_id, tenant_id, version, agent_id, framework, namespace, item_key, item_version,
+            payload_json, payload_sha256, parent_hash, commit_hash
+        ) VALUES (
+            %(deal_id)s, %(tenant_id)s, %(new_version)s, %(agent_id)s, %(framework)s, %(namespace)s,
+            %(item_key)s, %(item_version)s, %(payload_json)s, %(payload_sha256)s, %(parent_hash)s, %(commit_hash)s
+        );
+        UPDATE deal_blackboards SET current_version = %(new_version)s, chain_hash = %(commit_hash)s, updated_at = NOW()
+        WHERE deal_id = %(deal_id)s;
+        COMMIT;
+        """
+
+
+

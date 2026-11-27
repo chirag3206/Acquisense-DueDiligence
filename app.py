@@ -19,7 +19,8 @@ try:
 except ImportError:
     pass
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, HTMLResponse, FileResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from acquisense.config import LiveExecutionError
@@ -34,6 +35,41 @@ acquisense_cloud_app = FastAPI(
     version="4.2.0",
     description="Production Multi-Agent M&A Due Diligence API (Google ADK + CrewAI + GPT-4o via AICredits + MCP + A2A + Durable Blackboard).",
 )
+
+acquisense_cloud_app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@acquisense_cloud_app.get("/", response_class=HTMLResponse)
+@acquisense_cloud_app.get("/dashboard", response_class=HTMLResponse)
+def get_dashboard():
+    dashboard_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports", "dashboard.html")
+    if os.path.exists(dashboard_path):
+        return FileResponse(dashboard_path, media_type="text/html")
+    return HTMLResponse("<h1>AcquiSense Dashboard</h1><p>Dashboard file not found in reports/dashboard.html</p>")
+
+@acquisense_cloud_app.get("/agent_latency_without_cache.png")
+@acquisense_cloud_app.get("/reports/agent_latency_without_cache.png")
+def get_latency_chart():
+    img_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports", "agent_latency_without_cache.png")
+    if os.path.exists(img_path):
+        return FileResponse(img_path, media_type="image/png")
+    raise HTTPException(status_code=404, detail="Chart image not found")
+
+@acquisense_cloud_app.get("/api/v1/auth/demo-token")
+def get_demo_token():
+    from acquisense.security import create_jwt_token
+    token = create_jwt_token(
+        subject="demo_executive",
+        allowed_targets=["NovaPay FinTech Corp", "CloudMed AI Corp"],
+        role="deal_committee",
+        secret_key=RUNTIME_CLUSTER.config.acquisense_jwt_secret,
+    )
+    return {"token": token, "subject": "demo_executive", "allowed_targets": ["NovaPay FinTech Corp", "CloudMed AI Corp"]}
 
 MAX_BODY_BYTES = 16384
 
@@ -55,6 +91,7 @@ class EvaluateDealRequest(BaseModel):
     persona_name: str = "API_Client"
     random_seed: int = 2026
     execution_mode: Optional[str] = None
+    bypass_cache: bool = False
 
 
 def _authenticate_and_authorize(authorization: Optional[str], required_target: Optional[str] = None) -> Dict[str, Any]:
@@ -125,6 +162,7 @@ def evaluate_deal(req: EvaluateDealRequest, authorization: Optional[str] = Heade
             random_seed=req.random_seed,
             requested_execution_mode=req.execution_mode,
             hard_reject_on_injection=True,
+            bypass_cache=req.bypass_cache,
         )
         return {
             "status": "COMPLETED",

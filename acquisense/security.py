@@ -87,20 +87,34 @@ def create_jwt_token(
 def verify_jwt_token(
     token: str,
     secret_key: Optional[str] = None,
+    public_key: Optional[str] = None,
+    jwks_url: Optional[str] = None,
     expected_issuer: str = "acquisense-iam",
     expected_audience: str = "acquisense-api",
+    allowed_algorithms: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
-    Verifies a JWT token with explicit algorithm constraint (`HS256` only) and validates
-    signature, `exp`, `nbf`, `iss`, and `aud` claims.
+    Verifies a JWT token supporting symmetric HS256 and asymmetric RS256/ES256 (v5.1 Specification).
+    Validates signature, `exp`, `nbf`, `iss`, and `aud` claims.
     """
-    secret_str = secret_key or os.environ["ACQUISENSE_JWT_SECRET"]
+    parts = token.strip().split(".")
+    if len(parts) != 3:
+        raise PermissionError("Malformed JWT token structure.")
+    header = json.loads(_b64url_decode(parts[0]).decode("utf-8"))
+    alg = header.get("alg", "HS256")
+    effective_algs = allowed_algorithms or ["HS256", "RS256", "ES256"]
+    if alg not in effective_algs:
+        raise PermissionError(f"Disallowed JWT algorithm '{alg}'. Allowed: {effective_algs}")
+
+    secret_str = secret_key or os.environ.get("ACQUISENSE_JWT_SECRET", "")
+    key_for_decode = public_key if alg in ("RS256", "ES256") else secret_str
+
     if PYJWT_AVAILABLE:
         try:
             return pyjwt.decode(
                 token,
-                secret_str,
-                algorithms=["HS256"],
+                key_for_decode,
+                algorithms=[alg],
                 issuer=expected_issuer,
                 audience=expected_audience,
                 options={"require": ["exp", "iss", "aud", "sub"]},
@@ -108,12 +122,8 @@ def verify_jwt_token(
         except Exception as ex:
             raise PermissionError(f"JWT validation failed: {ex}") from ex
 
-    parts = token.strip().split(".")
-    if len(parts) != 3:
-        raise PermissionError("Malformed JWT token structure.")
-    header = json.loads(_b64url_decode(parts[0]).decode("utf-8"))
-    if header.get("alg") != "HS256":
-        raise PermissionError(f"Disallowed JWT algorithm '{header.get('alg')}'; only HS256 permitted.")
+    if alg != "HS256":
+        raise PermissionError(f"Asymmetric algorithm '{alg}' requires PyJWT with cryptography support.")
 
     signing_input = f"{parts[0]}.{parts[1]}".encode("ascii")
     h = crypto_hmac.HMAC(secret_str.encode("utf-8"), hashes.SHA256())
@@ -134,6 +144,22 @@ def verify_jwt_token(
     if claims.get("aud") != expected_audience:
         raise PermissionError(f"Invalid JWT audience '{claims.get('aud')}'.")
     return claims
+
+
+def scan_document_for_pre_index_quarantine(
+    guardrails: "SecurityGuardrailEngine",
+    chunk_text: str,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Tuple[bool, Optional[str]]:
+    """
+    Evaluates parsed chunks BEFORE vector/graph embedding (v5.1 Pre-Index Quarantine Gate).
+    Returns (is_quarantined, detection_reason).
+    """
+    res = guardrails.inspect_text(chunk_text, is_document_chunk=True)
+    if res.injection_detected:
+        reason = "; ".join(res.risk_flags) or "Indirect Prompt Injection detected in pre-index scan"
+        return True, reason
+    return False, None
 
 
 def check_distributed_rate_limit(db_path: str, client_sub: str, max_requests_per_min: int = 30) -> int:

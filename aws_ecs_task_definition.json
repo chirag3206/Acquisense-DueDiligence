@@ -1,0 +1,56 @@
+{
+  "family": "acquisense-prod-api",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "1024",
+  "memory": "2048",
+  "executionRoleArn": "arn:aws:iam::768898187264:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::768898187264:role/ecsTaskExecutionRole",
+  "containerDefinitions": [
+    {
+      "name": "acquisense-api",
+      "image": "768898187264.dkr.ecr.ap-south-1.amazonaws.com/acquisense-api:latest",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 8080,
+          "hostPort": 8080,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        { "name": "EXECUTION_MODE", "value": "deterministic" },
+        { "name": "AWS_REGION", "value": "ap-south-1" },
+        { "name": "JWKS_URL", "value": "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_IxpV9bptN/.well-known/jwks.json" },
+        { "name": "S3_VDR_BUCKET", "value": "acquisense-vdr-vault-768898187264" },
+        { "name": "KMS_KEY_ARN", "value": "arn:aws:kms:ap-south-1:768898187264:key/3e4f396f-0c33-4f8a-ab16-762911db15d4" },
+        { "name": "DEPLOY_TARGET", "value": "none" }
+      ],
+      "secrets": [
+        {
+          "name": "ACQUISENSE_JWT_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:ap-south-1:768898187264:secret:acquisense/prod/secrets-baFjVi:ACQUISENSE_JWT_SECRET::"
+        },
+        {
+          "name": "ACQUISENSE_A2A_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:ap-south-1:768898187264:secret:acquisense/prod/secrets-baFjVi:ACQUISENSE_A2A_SECRET::"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/acquisense-prod",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "api"
+        }
+      },
+      "healthCheck": {
+        "command": ["CMD-SHELL", "curl -f http://localhost:8080/healthz || exit 1"],
+        "interval": 20,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 15
+      }
+    }
+  ]
+}

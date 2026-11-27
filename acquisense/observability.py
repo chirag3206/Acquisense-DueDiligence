@@ -53,9 +53,10 @@ class TraceSpan:
 
 
 class ObservabilityTraceManager:
-    def __init__(self, otlp_export_path: str):
+    def __init__(self, otlp_export_path: str, otlp_endpoint: Optional[str] = None):
         self._lock = threading.RLock()
         self.otlp_export_path = otlp_export_path
+        self.otlp_endpoint = otlp_endpoint or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "")
         self.t0_monotonic_ms = time.perf_counter() * 1000.0
         self.spans: List[TraceSpan] = []
         self.provenance_records: List[Dict[str, Any]] = []
@@ -63,6 +64,14 @@ class ObservabilityTraceManager:
             self.otel_exporter = OtelInMemoryExporter()
             provider = OtelTracerProvider()
             provider.add_span_processor(OtelSpanProcessor(self.otel_exporter))
+            if self.otlp_endpoint:
+                try:
+                    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+                    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+                    otlp_exp = OTLPSpanExporter(endpoint=self.otlp_endpoint)
+                    provider.add_span_processor(BatchSpanProcessor(otlp_exp))
+                except Exception:
+                    pass
             self.otel_tracer = provider.get_tracer("acquisense.mas.otel")
         else:
             self.otel_tracer = None

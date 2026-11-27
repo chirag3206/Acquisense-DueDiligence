@@ -1,4 +1,41 @@
-# AcquiSense — Production-Ready Multi-Agent M&A Due Diligence Platform
+# AcquiSense — Multi-Agent M&A Due Diligence Platform
+
+AcquiSense helps acquisition teams assess a target company across legal, financial, technology, cybersecurity, human resources, and ESG risks. Six specialist agents share evidence through a durable blackboard, produce deterministic risk scores and valuation adjustments, and generate a consolidated investment committee recommendation.
+
+The project includes a FastAPI backend, an interactive dashboard, command-line evaluations, generated diligence reports, and scripts for comparing orchestration patterns. A deterministic mode supports offline demonstrations with bundled company profiles; live mode adds model-assisted fact extraction through an OpenAI-compatible API.
+
+## Quick start
+
+Use Python 3.10–3.12. Clone this repository, create a virtual environment, and install the dependencies:
+
+```bash
+git clone https://github.com/chirag3206/Acquisense-DueDiligence.git
+cd Acquisense-DueDiligence
+python -m venv .venv
+# Windows PowerShell:
+.venv/Scripts/Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Copy `.env.example` to `.env` and keep `EXECUTION_MODE=deterministic` for an offline demo. Replace the example authentication secrets with your own values before running a shared instance.
+
+```bash
+python demo.py --target "NovaPay FinTech Corp"
+uvicorn app:acquisense_cloud_app --host 127.0.0.1 --port 8080
+```
+
+Open the [dashboard](http://127.0.0.1:8080/dashboard) or [API documentation](http://127.0.0.1:8080/docs). The bundled profiles are demonstration data; real acquisition assessments require validated company evidence and professional review.
+
+## Project layout
+
+- `acquisense/`: specialist agents, orchestration, scoring, persistence, interoperability, and security.
+- `app.py`: FastAPI application and dashboard routes.
+- `demo.py` and `benchmark.py`: command-line demonstrations and benchmarks.
+- `reports/`: dashboard, sample reports, evaluation data, and charts.
+- `scripts/`: evaluation and visualization utilities.
+- `tests/`: acceptance tests.
+- Deployment files: Docker, Cloud Run, and an AWS ECS task definition that must be configured for your own infrastructure.
 
 AcquiSense is a reproducible, multi-agent Merger & Acquisition (M&A) due-diligence platform integrating **Google Agent Development Kit (ADK)**, **CrewAI**, **GPT-4o via the AICredits OpenAI-compatible endpoint (`https://api.aicredits.in/v1`)**, **Model Context Protocol (MCP)**, **Agent-to-Agent (A2A) HTTP interoperability**, a **Durable SQLite-WAL / PostgreSQL Blackboard**, and **Deterministic Python Corporate Finance & Risk Scoring**.
 

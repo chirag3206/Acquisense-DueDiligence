@@ -111,6 +111,8 @@ class ADKExecutiveOrchestrator:
         hard_reject_on_injection: bool = False,
         deal_id: Optional[str] = None,
         request_id: Optional[str] = None,
+        tenant_id: Optional[str] = None,
+        bypass_cache: bool = False,
     ) -> Tuple[ConsolidatedDueDiligenceReport, Optional[DueDiligenceBlackboard], Dict[str, Any]]:
         if target_company not in TARGET_PROFILES:
             raise ValueError(f"Unknown target_company '{target_company}'.")
@@ -118,6 +120,8 @@ class ADKExecutiveOrchestrator:
             raise ValueError(f"Unsupported design_pattern '{design_pattern}'.")
         if messaging_mode not in ("Blackboard", "PeerToPeer"):
             raise ValueError(f"Unsupported messaging_mode '{messaging_mode}'.")
+
+        eff_tenant_id = tenant_id or getattr(self.config, "default_tenant_id", "550e8400-e29b-41d4-a716-446655440000")
 
         req_mode = (requested_execution_mode or self.config.execution_mode).strip().lower()
         if req_mode == "live" and not self.config.allow_deterministic_fallback:
@@ -140,6 +144,7 @@ class ADKExecutiveOrchestrator:
                 target_company, asking_price, self.monitor,
                 wal_db_path=self.config.sqlite_db_path,
                 blackboard_id=bb_id, deal_id=eff_deal_id,
+                tenant_id=eff_tenant_id,
             )
             p2p_bus: Optional[PeerToPeerMeshBus] = None
         else:
@@ -176,6 +181,7 @@ class ADKExecutiveOrchestrator:
                         trace_id=trace_id, parent_span_id=root_span_id,
                         reasoning_mode=reasoning_mode, persona_name=persona_name,
                         random_seed=random_seed, requested_execution_mode=req_mode, blackboard_id=bb_id,
+                        bypass_cache=bypass_cache,
                     )
                     domain_results.append(assessment)
                 _, fin_assessment = self.a2a_client.send_a2a_task(
@@ -185,6 +191,7 @@ class ADKExecutiveOrchestrator:
                     trace_id=trace_id, parent_span_id=root_span_id,
                     reasoning_mode=reasoning_mode, persona_name=persona_name,
                     random_seed=random_seed, requested_execution_mode=req_mode, blackboard_id=bb_id,
+                    bypass_cache=bypass_cache,
                 )
                 domain_results.append(fin_assessment)
 
@@ -196,7 +203,7 @@ class ADKExecutiveOrchestrator:
                             session_id, eff_deal_id, eff_req_id, self.agent_id, sk_id,
                             target_company, guard_res.effective_prompt,
                             trace_id, root_span_id, reasoning_mode, persona_name,
-                            random_seed, req_mode, bb_id,
+                            random_seed, req_mode, bb_id, 90000.0, bypass_cache,
                         ): sk_id
                         for sk_id in self.NON_FIN_SKILLS
                     }
@@ -211,6 +218,7 @@ class ADKExecutiveOrchestrator:
                     trace_id=trace_id, parent_span_id=root_span_id,
                     reasoning_mode=reasoning_mode, persona_name=persona_name,
                     random_seed=random_seed, requested_execution_mode=req_mode, blackboard_id=bb_id,
+                    bypass_cache=bypass_cache,
                 )
                 domain_results.append(fin_assessment)
 
@@ -223,6 +231,7 @@ class ADKExecutiveOrchestrator:
                         session_id, eff_deal_id, eff_req_id, "ADK_Risk_Committee_Lead", "ADK_Legal_Agent",
                         target_company, guard_res.effective_prompt,
                         trace_id, root_span_id, reasoning_mode, persona_name, random_seed, req_mode, bb_id,
+                        90000.0, bypass_cache,
                     )
                     return a_res
 
@@ -235,6 +244,7 @@ class ADKExecutiveOrchestrator:
                                 session_id, eff_deal_id, eff_req_id, "CrewAI_Operations_Crew_Lead", sk_id,
                                 target_company, guard_res.effective_prompt,
                                 trace_id, root_span_id, reasoning_mode, persona_name, random_seed, req_mode, bb_id,
+                                90000.0, bypass_cache,
                             )
                             for sk_id in ["CrewAI_Tech_Agent", "CrewAI_Cyber_Agent", "CrewAI_HR_Agent", "CrewAI_ESG_Agent"]
                         ]
@@ -265,6 +275,7 @@ class ADKExecutiveOrchestrator:
                     trace_id=trace_id, parent_span_id=root_span_id,
                     reasoning_mode=reasoning_mode, persona_name=persona_name,
                     random_seed=random_seed, requested_execution_mode=req_mode, blackboard_id=bb_id,
+                    bypass_cache=bypass_cache,
                 )
                 domain_results.append(fin_assessment)
 
@@ -530,7 +541,8 @@ class AcquiSenseRuntimeCluster:
 
         self.mcp_tools = build_mcp_tools(self.reg_db_path, self.guardrails)
         self.mcp_server = MCPStreamableHttpServer(self.mcp_tools, self.guardrails)
-        self.mcp_client = MCPStreamableHttpClient(self.mcp_server.endpoint_url, self.monitor)
+        effective_mcp_url = self.config.mcp_service_url or self.mcp_server.endpoint_url
+        self.mcp_client = MCPStreamableHttpClient(effective_mcp_url, self.monitor)
 
         self.a2a_client_ref: Optional[StandardA2AFederatedClient] = None
 
@@ -555,8 +567,10 @@ class AcquiSenseRuntimeCluster:
         self.crewai_a2a_service = StandardA2AServiceCluster(
             "AcquiSense-CrewAI-A2A-Service", "CrewAI", self.crewai_agents, self.config, self.monitor
         )
+        effective_adk_url = self.config.adk_a2a_service_url or self.adk_a2a_service.base_url
+        effective_crew_url = self.config.crewai_a2a_service_url or self.crewai_a2a_service.base_url
         self.a2a_client = StandardA2AFederatedClient(
-            [self.adk_a2a_service.base_url, self.crewai_a2a_service.base_url]
+            [effective_adk_url, effective_crew_url]
         )
         self.a2a_client_ref = self.a2a_client
 

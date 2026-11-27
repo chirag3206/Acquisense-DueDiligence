@@ -259,6 +259,7 @@ class DomainSpecialistAgent:
         requested_mode_override: Optional[str] = None,
         blackboard: Optional[DueDiligenceBlackboard] = None,
         p2p_bus: Optional[PeerToPeerMeshBus] = None,
+        bypass_cache: bool = False,
     ) -> DomainRiskAssessment:
         agent_t0 = time.perf_counter()
         if target_company not in TARGET_PROFILES:
@@ -501,7 +502,7 @@ class DomainSpecialistAgent:
             for _ in range(5 if reasoning_mode == "ReAct" else 2):
                 np.linalg.svd(vocab_matrix + np.eye(vocab_matrix.shape[0], 64) * 0.01, full_matrices=False)
 
-            cached_entry = self.llm_cache.get(cache_key) if self.config.llm_cache_enabled else None
+            cached_entry = self.llm_cache.get(cache_key) if (self.config.llm_cache_enabled and not bypass_cache) else None
             if cached_entry is not None:
                 cache_hit = True
                 extracted_facts = LLMExtractedDomainFacts(**cached_entry["response_data"])

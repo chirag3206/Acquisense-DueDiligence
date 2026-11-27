@@ -237,6 +237,7 @@ class StandardA2AServiceCluster:
                                 requested_mode_override=task_data.get("requested_execution_mode"),
                                 blackboard=bb_handle,
                                 p2p_bus=p2p_bus,
+                                bypass_cache=bool(task_data.get("bypass_cache", False)),
                             )
                             t_completed = datetime.now(timezone.utc).isoformat()
 
@@ -454,6 +455,7 @@ class StandardA2AFederatedClient:
         requested_execution_mode: str = "deterministic",
         blackboard_id: Optional[str] = None,
         deadline_ms_from_now: float = 90000.0,
+        bypass_cache: bool = False,
     ) -> Tuple[Dict[str, Any], DomainRiskAssessment]:
         if skill_id not in self.skill_to_endpoint:
             raise KeyError(f"Skill '{skill_id}' not discovered in federated A2A directory.")
@@ -487,6 +489,7 @@ class StandardA2AFederatedClient:
                                 "random_seed": random_seed,
                                 "requested_execution_mode": requested_execution_mode,
                                 "blackboard_id": blackboard_id,
+                                "bypass_cache": bypass_cache,
                                 "deadline_epoch_ms": time.time() * 1000.0 + deadline_ms_from_now,
                             },
                         },

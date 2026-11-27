@@ -108,6 +108,15 @@ class AcquiSenseConfig:
     gcp_region: str = "us-central1"
     gcp_artifact_repository: str = "acquisense-repo"
     runtime_dir: str = ""
+    # Enterprise Cloud & Multi-Tenant Extensions (v5.1.0 Roadmap)
+    adk_a2a_service_url: str = ""
+    crewai_a2a_service_url: str = ""
+    mcp_service_url: str = ""
+    litellm_proxy_url: str = ""
+    litellm_fallback_models: List[str] = field(default_factory=lambda: ["vertex_ai/gemini-2.5-pro", "bedrock/anthropic.claude-sonnet-4"])
+    default_tenant_id: str = "550e8400-e29b-41d4-a716-446655440000"
+    jwks_url: str = ""
+    otel_exporter_otlp_endpoint: str = ""
 
     @classmethod
     def from_env(cls, override_env: Optional[Dict[str, str]] = None) -> "AcquiSenseConfig":
@@ -155,6 +164,13 @@ class AcquiSenseConfig:
             gcp_region=(env.get("GCP_REGION") or "us-central1").strip(),
             gcp_artifact_repository=(env.get("GCP_ARTIFACT_REPOSITORY") or "acquisense-repo").strip(),
             runtime_dir=runtime_dir,
+            adk_a2a_service_url=(env.get("ADK_A2A_SERVICE_URL") or "").strip(),
+            crewai_a2a_service_url=(env.get("CREWAI_A2A_SERVICE_URL") or "").strip(),
+            mcp_service_url=(env.get("MCP_SERVICE_URL") or "").strip(),
+            litellm_proxy_url=(env.get("LITELLM_PROXY_URL") or "").strip(),
+            default_tenant_id=(env.get("DEFAULT_TENANT_ID") or "550e8400-e29b-41d4-a716-446655440000").strip(),
+            jwks_url=(env.get("JWKS_URL") or "").strip(),
+            otel_exporter_otlp_endpoint=(env.get("OTEL_EXPORTER_OTLP_ENDPOINT") or "").strip(),
         )
 
     @property
@@ -256,10 +272,12 @@ class PersistentLLMCache:
         temperature: float,
         top_p: float,
         max_tokens: int,
+        tenant_id: Optional[str] = None,
+        deal_id: Optional[str] = None,
     ) -> Tuple[str, str]:
         input_serialized = json.dumps(validated_input, sort_keys=True, default=str)
         input_sha256 = hashlib.sha256(input_serialized.encode("utf-8")).hexdigest()
-        composite = json.dumps({
+        composite_dict = {
             "model_id": model_id,
             "prompt_version": prompt_version,
             "system_instructions": system_instructions,
@@ -267,7 +285,12 @@ class PersistentLLMCache:
             "temperature": temperature,
             "top_p": top_p,
             "max_tokens": max_tokens,
-        }, sort_keys=True)
+        }
+        if tenant_id:
+            composite_dict["tenant_id"] = tenant_id
+        if deal_id:
+            composite_dict["deal_id"] = deal_id
+        composite = json.dumps(composite_dict, sort_keys=True)
         cache_key = hashlib.sha256(composite.encode("utf-8")).hexdigest()
         return cache_key, input_sha256
 
